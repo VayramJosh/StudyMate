@@ -22,6 +22,9 @@ button{background:#ffe27a;color:#24304a;cursor:pointer;box-shadow:0 4px 0 #24304
 .back{transform:rotateY(180deg);background:#d9f5d0}
 footer{text-align:center;font:700 24px Caveat,cursive;margin:30px 0 6px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+dialog{border:0;border-radius:14px;width:min(720px,94vw);max-height:92vh;padding:22px;overflow-wrap:anywhere}dialog::backdrop{background:#0f211af2}
+.cardpage{background:none;color:#eef5ec;text-align:center}.cardpage .flip{color:#24304a}.cardpage .face{min-height:300px}
+.exam{color:#24304a}fieldset{border:0;border-top:1px solid #9fb8d8;margin:0;padding:14px 0}legend{font-weight:700;float:left;width:100%}fieldset>*{clear:both}fieldset label{display:block;padding:5px 0}textarea{width:100%;font:inherit;padding:8px}
 </style></head><body>
 <main>
 <h1><span>ClassPal</span> <i>✏️</i></h1>
@@ -148,36 +151,55 @@ function answer(search){
 $("ask").onclick=()=>answer(false);
 $("web").onclick=()=>answer(true);
 
-function play(items, i=0, score=0, quiz=false){
-  const out=$("out");
-  if(i>=items.length) return out.replaceChildren(el("h2", quiz?`🎉 You scored ${score} of ${items.length}`:"🎉 All cards done"));
-  const c=items[i], mcq=c.options?.length, card=el("div","","flip"), inner=el("div"), note=el("p","","pre");
-  inner.append(el("div",c.q,"face"), el("div",c.a,"face back")); card.append(inner);
-  let done=false;
-  const next=button("Next ➜",()=>play(items,i+1,score,quiz));
-  const mark=(ok,why)=>{ if(done) return; done=true; if(ok) score++; note.textContent=(ok?"✅ Correct! ":"❌ Not quite. ")+why; card.classList.add("on"); };
-  card.onclick=()=>{ if(!quiz) card.classList.toggle("on"); };
-  out.replaceChildren(el("p",`${i+1} of ${items.length}${quiz?"":" (tap the card to flip)"}`), card);
-  if(!quiz){
-    if(i>0) out.append(button("⬅ Back",()=>play(items,i-1)));
-    out.append(next); return;
-  }
-  if(mcq) c.options.forEach(o=>out.append(button(o,()=>mark(o===c.a,""))));
-  else{
-    const box=el("input","","wide"); box.placeholder="Type your answer";
-    out.append(box, button("Check",()=>{ if(!box.value.trim()) return; task(async()=>{
-      const r=await run(`Mark this answer fairly. Reply as JSON {"correct":boolean,"why":string}. Question: ${c.q} Model answer: ${c.a} Student answer: ${box.value}`,{json:true});
-      mark(r.correct,r.why);
-    }, ["📝 Checking your answer…"]); }));
-  }
-  out.append(note,next);
+function openPage(cls){
+  const d=el("dialog","",cls); d.oncancel=e=>e.preventDefault(); d.onclose=()=>d.remove();
+  document.body.append(d); d.showModal(); return d;
+}
+function flashcards(items){
+  const d=openPage("cardpage");
+  const show=i=>{
+    if(i>=items.length) return d.replaceChildren(el("h2","🎉 All cards done"), button("Close",()=>d.close()));
+    const card=el("div","","flip"), inner=el("div"), next=button(i+1<items.length?"Next ➜":"Finish",()=>show(i+1));
+    inner.append(el("div",items[i].q,"face"), el("div",items[i].a,"face back")); card.append(inner);
+    next.hidden=true;
+    card.tabIndex=0; card.onclick=()=>{ card.classList.toggle("on"); next.hidden=false; };
+    card.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); card.click(); } };
+    d.replaceChildren(button("✕",()=>d.close()), card, next); card.focus();
+  };
+  show(0);
+}
+function exam(items, mcq){
+  const d=openPage("exam paper"), note=el("p"), answers=[];
+  d.append(el("h2","📝 "+doc.name), el("p",`${items.length} questions. Answer them all, then submit.`));
+  const blocks=items.map((c,n)=>{
+    const block=el("fieldset"); block.append(el("legend",`${n+1}. ${c.q}`));
+    if(mcq) c.options.forEach(o=>{ const row=el("label"), r=el("input"); r.type="radio"; r.name="q"+n; r.onchange=()=>answers[n]=o; row.append(r," "+o); block.append(row); });
+    else{ const t=el("textarea"); t.rows=3; t.setAttribute("aria-label","Answer to question "+(n+1)); t.oninput=()=>answers[n]=t.value.trim(); block.append(t); }
+    d.append(block); return block;
+  });
+  const submit=button("Submit",async()=>{
+    const blank=items.filter((c,n)=>!answers[n]).length;
+    if(blank && !confirm(blank+" unanswered. Submit anyway?")) return;
+    submit.disabled=true; blocks.forEach(b=>b.disabled=true); note.textContent="📝 Marking your paper…";
+    try{
+      const marks = mcq ? items.map((c,n)=>({correct:answers[n]===c.a, why:""}))
+        : await run(`Mark each student answer fairly; a blank answer is wrong. Reply only with a JSON array, in the same order, of {"correct":boolean,"why":string}. ${JSON.stringify(items.map((c,n)=>({question:c.q,model:c.a,student:answers[n]||""})))}`,{json:true});
+      blocks.forEach((b,n)=>b.append(el("p",(marks[n]?.correct?"✅ Correct. ":`❌ Answer: ${items[n].a} `)+(marks[n]?.why||""),"pre")));
+      const score=marks.filter(m=>m.correct).length;
+      note.textContent=`🎓 You scored ${score} of ${items.length}`; submit.hidden=true;
+      d.querySelector("h2").scrollIntoView();
+      d.children[1].textContent=note.textContent;
+    }catch(e){ note.textContent="Could not mark it: "+e.message; submit.disabled=false; blocks.forEach(b=>b.disabled=false); }
+  });
+  d.append(note, submit, button("Close paper",()=>{ if(submit.hidden || confirm("Leave this paper? Your answers will be lost.")) d.close(); }));
+  d.scrollTop=0;
 }
 function make(quiz){
   const n=Math.min(quiz?20:30,Math.max(1,Math.round(+$(quiz?"count":"cardCount").value)||5)), mcq=quiz&&$("type").value==="mcq";
   task(async()=>{
-    const items=await run(`Write ${n} ${quiz?"quiz questions":"flashcards"} from the notes. Reply as a JSON array of {"q":string,"a":string${mcq?',"options":[4 strings, one exactly equal to a]':""}}.${notes()}`,{json:true});
-    play(items.slice(0,n),0,0,quiz);
-  }, ["📖 Reading through your PDF…","🧠 Formulating questions…","✏️ Putting them on cards…"]);
+    const items=await run(`Write ${n} ${quiz?"exam questions":"flashcards"} from the notes. Reply only with a JSON array of {"q":string,"a":string${mcq?',"options":[4 strings, one exactly equal to a]':""}}.${notes()}`,{json:true});
+    if(quiz) exam(items.slice(0,n), mcq); else flashcards(items.slice(0,n));
+  }, ["📖 Reading through your PDF…","🧠 Formulating questions…", quiz?"📄 Preparing your exam paper…":"✏️ Putting them on cards…"]);
 }
 $("quiz").onclick=()=>make(true);
 $("cards").onclick=()=>make(false);
