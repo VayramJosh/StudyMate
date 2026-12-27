@@ -25,6 +25,7 @@ footer{text-align:center;font:700 24px Caveat,cursive;margin:30px 0 6px}
 dialog{border:0;border-radius:14px;width:min(720px,94vw);max-height:92vh;padding:22px;overflow-wrap:anywhere}dialog::backdrop{background:#0f211af2}
 .cardpage{background:none;color:#eef5ec;text-align:center}.cardpage .flip{color:#24304a}.cardpage .face{min-height:300px}
 .exam{color:#24304a}fieldset{border:0;border-top:1px solid #9fb8d8;margin:0;padding:14px 0}legend{font-weight:700;float:left;width:100%}fieldset>*{clear:both}fieldset label{display:block;padding:5px 0}textarea{width:100%;font:inherit;padding:8px}
+dialog{position:fixed;inset:0;margin:auto;height:fit-content;text-align:center}legend,fieldset label{text-align:center}
 </style></head><body>
 <main>
 <h1><span>ClassPal</span> <i>✏️</i></h1>
@@ -151,15 +152,28 @@ function answer(search){
 $("ask").onclick=()=>answer(false);
 $("web").onclick=()=>answer(true);
 
+function verdict(score,total){
+  const p=score/total;
+  return p===1 ? "🏆 Congratulations, all correct!" : p>=0.7 ? "🎉 Well done!" : p>=0.5 ? "💪 Good effort, try harder." : "📚 Don’t give up. Study and try again later.";
+}
+function advice(missed){
+  const box=el("div"), topics={};
+  if(!missed.length) return box;
+  missed.forEach(c=>{ const t=topics[c.topic||"These notes"] ||= {count:0,pages:new Set()}; t.count++; if(c.page) t.pages.add(c.page); });
+  box.append(el("h2","🎯 Study these more"));
+  Object.entries(topics).sort((a,b)=>b[1].count-a[1].count).forEach(([name,t])=>box.append(el("p",`${name}: ${t.count} missed`+(t.pages.size?` (see page ${[...t.pages].join(", ")})`:""))));
+  return box;
+}
 function openPage(cls){
   const d=el("dialog","",cls); d.oncancel=e=>e.preventDefault(); d.onclose=()=>d.remove();
   document.body.append(d); d.showModal(); return d;
 }
 function flashcards(items){
-  const d=openPage("cardpage");
+  const d=openPage("cardpage"), missed=[];
   const show=i=>{
-    if(i>=items.length) return d.replaceChildren(el("h2","🎉 All cards done"), button("Close",()=>d.close()));
-    const card=el("div","","flip"), inner=el("div"), next=button(i+1<items.length?"Next ➜":"Finish",()=>show(i+1));
+    if(i>=items.length){ const score=items.length-missed.length; return d.replaceChildren(el("h2",verdict(score,items.length)), el("p",`You knew ${score} of ${items.length}`), advice(missed), button("Close",()=>d.close())); }
+    const card=el("div","","flip"), inner=el("div"), next=el("div");
+    next.append(button("✅ I knew it",()=>show(i+1)), button("❌ Not yet",()=>{ missed.push(items[i]); show(i+1); }));
     inner.append(el("div",items[i].q,"face"), el("div",items[i].a,"face back")); card.append(inner);
     next.hidden=true;
     card.tabIndex=0; card.onclick=()=>{ card.classList.toggle("on"); next.hidden=false; };
@@ -186,9 +200,10 @@ function exam(items, mcq){
         : await run(`Mark each student answer fairly; a blank answer is wrong. Reply only with a JSON array, in the same order, of {"correct":boolean,"why":string}. ${JSON.stringify(items.map((c,n)=>({question:c.q,model:c.a,student:answers[n]||""})))}`,{json:true});
       blocks.forEach((b,n)=>b.append(el("p",(marks[n]?.correct?"✅ Correct. ":`❌ Answer: ${items[n].a} `)+(marks[n]?.why||""),"pre")));
       const score=marks.filter(m=>m.correct).length;
-      note.textContent=`🎓 You scored ${score} of ${items.length}`; submit.hidden=true;
+      note.textContent=`${verdict(score,items.length)} You scored ${score} of ${items.length}.`; submit.hidden=true;
       d.querySelector("h2").scrollIntoView();
       d.children[1].textContent=note.textContent;
+      d.children[1].after(advice(items.filter((c,n)=>!marks[n]?.correct)));
     }catch(e){ note.textContent="Could not mark it: "+e.message; submit.disabled=false; blocks.forEach(b=>b.disabled=false); }
   });
   d.append(note, submit, button("Close paper",()=>{ if(submit.hidden || confirm("Leave this paper? Your answers will be lost.")) d.close(); }));
@@ -197,7 +212,7 @@ function exam(items, mcq){
 function make(quiz){
   const n=Math.min(quiz?20:30,Math.max(1,Math.round(+$(quiz?"count":"cardCount").value)||5)), mcq=quiz&&$("type").value==="mcq";
   task(async()=>{
-    const items=await run(`Write ${n} ${quiz?"exam questions":"flashcards"} from the notes. Reply only with a JSON array of {"q":string,"a":string${mcq?',"options":[4 strings, one exactly equal to a]':""}}.${notes()}`,{json:true});
+    const items=await run(`Write ${n} ${quiz?"exam questions":"flashcards"} from the notes. Reply only with a JSON array of {"q":string,"a":string,"topic":short section name from the notes,"page":page number${mcq?',"options":[4 strings, one exactly equal to a]':""}}.${notes()}`,{json:true});
     if(quiz) exam(items.slice(0,n), mcq); else flashcards(items.slice(0,n));
   }, ["📖 Reading through your PDF…","🧠 Formulating questions…", quiz?"📄 Preparing your exam paper…":"✏️ Putting them on cards…"]);
 }
