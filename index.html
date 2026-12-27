@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>StudyMate</title>
+<title>ClassPal</title>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -9,7 +9,7 @@ body{margin:0;min-height:100vh;padding:20px 14px;font:16px/1.6 Nunito,sans-serif
 main{max-width:680px;margin:auto}
 h1,h2{font-family:Caveat,cursive;margin:8px 0;text-align:center;line-height:1.1}h1{font-size:clamp(56px,15vw,100px)}h2{font-size:34px}
 h1 span{display:inline-block;overflow:hidden;vertical-align:bottom;white-space:nowrap;animation:write 1.6s steps(9) both}
-@keyframes write{from{width:0}to{width:4.2em}}
+@keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 i{display:inline-block;font-style:normal;animation:bob 2s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-10px) rotate(14deg)}}
 .paper{color:#24304a;background:repeating-linear-gradient(#fffdf4 0 31px,#cfe0f2 31px 32px);border-radius:8px;padding:20px;margin:18px 0;box-shadow:0 14px 30px #0005;animation:drop .6s both;overflow-wrap:anywhere}
 @keyframes drop{from{opacity:0;transform:translateY(30px) rotate(-2deg)}}
@@ -24,7 +24,7 @@ footer{text-align:center;font:700 24px Caveat,cursive;margin:30px 0 6px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <main>
-<h1><span>StudyMate</span> <i>✏️</i></h1>
+<h1><span>ClassPal</span> <i>✏️</i></h1>
 <p id="status" role="status" style="text-align:center">Loading…</p>
 <section id="land" class="paper"><h2>Class is in session</h2><p>Upload your notes, ask questions, flip flashcards and take quizzes.</p><button id="login" class="wide">Continue with Google</button></section>
 <div id="app" hidden>
