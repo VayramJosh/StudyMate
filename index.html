@@ -32,9 +32,10 @@ footer{text-align:center;font:700 24px Caveat,cursive;margin:30px 0 6px}
  <section id="study" class="paper" hidden><h2 id="name"></h2>
   <input id="q" class="wide" placeholder="Ask about this PDF" aria-label="Your question">
   <button id="ask">Ask my notes</button><button id="web">Study further online</button>
-  <hr><label>Questions <input id="count" type="number" min="1" max="20" value="5" style="width:80px"></label>
+  <hr><label>Flashcards <input id="cardCount" type="number" min="1" max="30" value="5" style="width:80px"></label> <button id="cards">Show flashcards</button>
+  <hr><label>Quiz questions <input id="count" type="number" min="1" max="20" value="5" style="width:80px"></label>
   <select id="type" aria-label="Quiz type"><option value="mcq">Multiple choice</option><option value="written">Written</option></select>
-  <button id="quiz">Quiz me</button><button id="cards">Flashcards</button>
+  <button id="quiz">Quiz me</button>
   <div id="out"></div>
  </section>
 </div>
@@ -42,9 +43,8 @@ footer{text-align:center;font:700 24px Caveat,cursive;margin:30px 0 6px}
 </main>
 <script type="module">
 const config = { apiKey:"AIzaSyDXKv_16gxbigelKmD8SWPkaneEHklC7gc", authDomain:"classpal.netlify.app", projectId:"strike-todo-a8756", appId:"1:1080016647833:web:02a09f0ac18d6b4678ea08" };
-const APP_CHECK_KEY = "6LfoIFIuAAAAAEA57_7e7PKq9jOO1CR-CAjBCGQ9"; // reCAPTCHA Enterprise site key
-const MODEL = "gemini-3.8-flash", BACKUP = "gemini-3.5-flash-lite";
-
+const APP_CHECK_KEY = "6LfoIFIuAAAAAEA57_7e7PKq9jOO1CR-CAjBCGQ9";
+const MODEL = "gemini-3.5-flash-lite", BACKUP = "gemini-3.8-flash";
 const $ = id => document.getElementById(id);
 const say = m => $("status").textContent = m;
 const el = (tag, text="", cls="") => { const e=document.createElement(tag); e.textContent=text; e.className=cls; return e; };
@@ -54,11 +54,11 @@ const v = "https://www.gstatic.com/firebasejs/13.0.0/firebase-";
 const load = n => import(v+n+".js").catch(e=>{ say(`Couldn’t download Firebase (${n}). Check your internet, turn off any ad blocker or VPN, then refresh.`); throw e; });
 const [App,A,F] = await Promise.all(["app","auth","firestore"].map(load));
 const app = App.initializeApp(config);
-let AI, ai;
-async function startAI(){
-  if(ai) return;
+let AI, ai, starting;
+function startAI(){ return starting ||= loadAI().catch(e=>{ starting=null; throw e; }); }
+async function loadAI(){
   const [mod,Check] = await Promise.all(["ai","app-check"].map(load));
-  if (APP_CHECK_KEY) Check.initializeAppCheck(app,{provider:new Check.ReCaptchaEnterpriseProvider(APP_CHECK_KEY),isTokenAutoRefreshEnabled:true});
+  Check.initializeAppCheck(app,{provider:new Check.ReCaptchaEnterpriseProvider(APP_CHECK_KEY),isTokenAutoRefreshEnabled:true});
   AI=mod; ai=AI.getAI(app,{backend:new AI.GoogleAIBackend()});
 }
 const auth = A.getAuth(app), db = F.getFirestore(app);
@@ -71,6 +71,7 @@ A.onAuthStateChanged(auth, u => {
   unsub?.(); user=u; doc=null;
   $("land").hidden=!!u; $("app").hidden=!u; $("study").hidden=true; $("docs").replaceChildren(); $("out").replaceChildren();
   if(!u) return;
+  startAI().catch(e=>say(e.message));
   unsub = F.onSnapshot(F.collection(db,"users",u.uid,"study"), snap => {
     $("docs").replaceChildren(...snap.docs.map(s=>{
       const d=s.data(), row=el("div");
@@ -101,7 +102,7 @@ $("file").onchange = async () => {
 };
 
 async function ask(name, prompt, {json,search,live}){
-  const model=AI.getGenerativeModel(ai,{model:name,...(json&&{generationConfig:{responseMimeType:"application/json"}}),...(search&&{tools:[{googleSearch:{}}]})},{timeout:45000});
+  const model=AI.getGenerativeModel(ai,{model:name,generationConfig:{...(json&&{responseMimeType:"application/json"}), ...(name===BACKUP&&{thinkingConfig:{thinkingLevel:"LOW"}})},...(search&&{tools:[{googleSearch:{}}]})},{timeout:30000});
   let r;
   if(live){
     const s=await model.generateContentStream(prompt), p=el("p","","pre"); $("out").replaceChildren(p);
@@ -113,10 +114,12 @@ async function ask(name, prompt, {json,search,live}){
 async function run(prompt, options={}){
   await startAI();
   for (const name of [MODEL, BACKUP, BACKUP]) {
-    try{ return await ask(name,prompt,options); }
+    const t=Date.now();
+    try{ const result=await ask(name,prompt,options); console.log(name,"answered in",(Date.now()-t)/1000,"s"); return result; }
     catch(e){
+      console.warn(name,"failed after",(Date.now()-t)/1000,"s:",e.message);
       if(!/429|500|503|504|overloaded|high demand|timeout|timed out|abort/i.test(e.message)) throw e;
-      await new Promise(done=>setTimeout(done,2500));
+      await new Promise(done=>setTimeout(done,800));
     }
   }
   throw Error("The AI is very busy or the free limit is used up. Please try again in a minute.");
@@ -155,6 +158,10 @@ function play(items, i=0, score=0, quiz=false){
   const mark=(ok,why)=>{ if(done) return; done=true; if(ok) score++; note.textContent=(ok?"✅ Correct! ":"❌ Not quite. ")+why; card.classList.add("on"); };
   card.onclick=()=>{ if(!quiz) card.classList.toggle("on"); };
   out.replaceChildren(el("p",`${i+1} of ${items.length}${quiz?"":" (tap the card to flip)"}`), card);
+  if(!quiz){
+    if(i>0) out.append(button("⬅ Back",()=>play(items,i-1)));
+    out.append(next); return;
+  }
   if(mcq) c.options.forEach(o=>out.append(button(o,()=>mark(o===c.a,""))));
   else{
     const box=el("input","","wide"); box.placeholder="Type your answer";
@@ -166,10 +173,10 @@ function play(items, i=0, score=0, quiz=false){
   out.append(note,next);
 }
 function make(quiz){
-  const n=Math.min(20,Math.max(1,+$("count").value||5)), mcq=quiz&&$("type").value==="mcq";
+  const n=Math.min(quiz?20:30,Math.max(1,Math.round(+$(quiz?"count":"cardCount").value)||5)), mcq=quiz&&$("type").value==="mcq";
   task(async()=>{
     const items=await run(`Write ${n} ${quiz?"quiz questions":"flashcards"} from the notes. Reply as a JSON array of {"q":string,"a":string${mcq?',"options":[4 strings, one exactly equal to a]':""}}.${notes()}`,{json:true});
-    play(items,0,0,quiz);
+    play(items.slice(0,n),0,0,quiz);
   }, ["📖 Reading through your PDF…","🧠 Formulating questions…","✏️ Putting them on cards…"]);
 }
 $("quiz").onclick=()=>make(true);
